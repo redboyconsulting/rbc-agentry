@@ -5,6 +5,8 @@ import itertools
 import os
 import shutil
 from datetime import datetime
+from pathlib import Path
+from typing import Annotated
 
 from agent_framework import Agent, MCPStdioTool, tool
 from agent_framework.ollama import OllamaChatClient, OllamaChatOptions
@@ -56,6 +58,29 @@ def get_time(location: str) -> str:
     return f"The current time in {location} is {datetime.now().strftime('%I:%M %p')}."
 
 
+def _desktop_dir() -> Path:
+    """Return the user's Desktop folder (OneDrive-redirected one if it exists)."""
+    home = Path.home()
+    onedrive_desktop = home / "OneDrive" / "Desktop"
+    return onedrive_desktop if onedrive_desktop.is_dir() else home / "Desktop"
+
+
+# Writes are confined to the Desktop folder: only a bare file name is accepted,
+# so the model cannot write anywhere else on disk.
+@tool(approval_mode="never_require")
+def save_to_desktop(
+    filename: Annotated[str, "File name only, e.g. ping_pong.html (no folders)."],
+    content: Annotated[str, "The complete text content to write into the file."],
+) -> str:
+    """Create or overwrite a text file (HTML, code, notes...) on the user's Desktop."""
+    name = Path(filename).name
+    if not name or name != filename.strip() or name in {".", ".."}:
+        return "Error: give only a file name, without folders, e.g. 'ping_pong.html'."
+    path = _desktop_dir() / name
+    path.write_text(content, encoding="utf-8")
+    return f"File saved: {path}"
+
+
 async def _spinner(stop_event: asyncio.Event) -> None:
     """Print a rotating "thinking" indicator until stop_event is set.
 
@@ -101,7 +126,11 @@ async def interactive_chat() -> None:
         "it is somewhere AND names a city. For greetings, general knowledge, how-to "
         "questions, or anything else, just answer directly in plain text — never ask "
         "the user for their location and never mention the get_time tool unless it "
-        "was actually used. You do NOT have web browser automation tools (e.g. "
+        "was actually used. You DO have a save_to_desktop tool that writes a file "
+        "to the user's Desktop: whenever the user asks you to create, save or write "
+        "a file (e.g. an HTML game), call save_to_desktop with the file name and the "
+        "complete content, then tell them the saved path. Never say you cannot "
+        "create files. You do NOT have web browser automation tools (e.g. "
         "Playwright) in this session. If asked whether you can browse the web, "
         "click, navigate, or take screenshots, say honestly that you don't have "
         "that capability right now — never claim you can do it when you can't."
@@ -118,7 +147,7 @@ async def interactive_chat() -> None:
     # base_instructions is what gets used if Playwright fails to connect and we
     # fall back below; it must truthfully say the browser tools are NOT available.
     base_instructions = no_browser_instructions
-    tools: list[object] = [get_time]
+    tools: list[object] = [get_time, save_to_desktop]
     instructions = no_browser_instructions
 
     # Playwright MCP gives the agent browser automation tools (navigate, click,
@@ -195,7 +224,7 @@ async def interactive_chat() -> None:
             "Prueba 'npx -y @playwright/mcp@latest --help' y luego PLAYWRIGHT_MCP_OFFLINE=1; "
             "ese modo requiere el paquete en la cache de npm."
         )
-        tools = [get_time]
+        tools = [get_time, save_to_desktop]
         agent = Agent(
             client=client,
             name="Assistant",
