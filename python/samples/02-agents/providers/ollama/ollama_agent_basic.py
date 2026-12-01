@@ -142,8 +142,26 @@ async def interactive_chat() -> None:
         "that capability right now — never claim you can do it when you can't.",
         "You also have browser automation tools (Playwright: navigate, click, "
         "screenshot, etc.) available — use them whenever the user asks you to "
-        "browse or check a website.",
+        "browse or check a website. How to use the browser well: "
+        "(1) To read or inspect a page, ALWAYS call browser_snapshot WITHOUT a "
+        "filename argument: with a filename the snapshot goes to a file and you "
+        "will not see it. The snapshot returns the page title, URL and every "
+        "visible element (text, links, buttons) with a ref you can pass to "
+        "browser_click or browser_type. "
+        "(2) Base your answers only on what the snapshot shows. Do NOT guess CSS "
+        "selectors or write JavaScript (browser_evaluate, browser_run_code) "
+        "unless the snapshot truly lacks the information. "
+        "(3) If a page needs the user to log in, open it, tell them to log in "
+        "in the browser window you opened, and stop until they say they are "
+        "done; then take a new snapshot to confirm before continuing. Never ask "
+        "for or type passwords. "
+        "(4) Gmail tip: the page title shows unread count in parentheses, e.g. "
+        "'Inbox (12) - ...'; no number means 0 unread. Unread emails are listed "
+        "as rows marked 'unread' in the snapshot.",
     )
+    # Always answer in the user's language (the model tends to drift to English).
+    no_browser_instructions += " Always reply in the same language the user writes in (usually Spanish)."
+    with_browser_instructions += " Always reply in the same language the user writes in (usually Spanish)."
     # base_instructions is what gets used if Playwright fails to connect and we
     # fall back below; it must truthfully say the browser tools are NOT available.
     base_instructions = no_browser_instructions
@@ -187,6 +205,10 @@ async def interactive_chat() -> None:
         think_enabled = await _model_supports_thinking(client)
     show_reasoning = think_enabled and os.environ.get("OLLAMA_SHOW_REASONING", "1") != "0"
     default_options: OllamaChatOptions = {"think": True} if think_enabled else {}
+    # Quantized local models (e.g. qwen3:14b, whose default repeat_penalty is 1,
+    # i.e. none) can fall into loops repeating the same token until Ollama
+    # aborts. A mild penalty helps avoid that; override with OLLAMA_REPEAT_PENALTY.
+    default_options["repeat_penalty"] = float(os.environ.get("OLLAMA_REPEAT_PENALTY", "1.1"))
     print(f"Modelo: {client.model} | Razonamiento: {'activado' if think_enabled else 'desactivado'}")
 
     agent = Agent(
@@ -279,15 +301,20 @@ async def interactive_chat() -> None:
             # for showing output to a user as it's generated instead of waiting
             # for the full response. Reasoning arrives as "text_reasoning"
             # contents, which chunk.text does not include.
-            async for chunk in agent.run(query, session=session, stream=True):
-                if show_reasoning:
-                    reasoning = "".join(c.text or "" for c in chunk.contents if c.type == "text_reasoning")
-                    if reasoning:
-                        await switch_section("reasoning", "Razonamiento")
-                        print(reasoning, end="", flush=True)
-                if chunk.text:
-                    await switch_section("answer", "Agent")
-                    print(chunk.text, end="", flush=True)
+            try:
+                async for chunk in agent.run(query, session=session, stream=True):
+                    if show_reasoning:
+                        reasoning = "".join(c.text or "" for c in chunk.contents if c.type == "text_reasoning")
+                        if reasoning:
+                            await switch_section("reasoning", "Razonamiento")
+                            print(reasoning, end="", flush=True)
+                    if chunk.text:
+                        await switch_section("answer", "Agent")
+                        print(chunk.text, end="", flush=True)
+            except Exception as exc:  # noqa: BLE001 - keep the chat alive after a failed turn
+                # e.g. Ollama's "token repeat limit reached" when the model loops.
+                # Report it and let the user try again instead of crashing.
+                print(f"\n\n[Error del modelo: {exc}. Intenta de nuevo o reformula la pregunta.]")
 
             if section is None:
                 # The model never produced any text; still clear the spinner.
