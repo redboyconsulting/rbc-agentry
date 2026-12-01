@@ -79,7 +79,7 @@ Desde la raíz del repositorio, crea el entorno virtual `.venv` y actívalo.
 Si ya existe un entorno válido con Python 3.12, reutilízalo sin crearlo de nuevo:
 
 ```powershell
-cd "C:\Users\User\OneDrive\Desktop\agent-framework"
+cd "C:\Users\User\OneDrive\Desktop\rbc-agentry"
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
