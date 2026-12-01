@@ -253,3 +253,7 @@ python/dotnet-ref
 
 **/issues/
 .test_*
+
+# Capturas de pagina que guarda el agente con Playwright MCP (pueden contener datos personales, p. ej. correos)
+*_snapshot.md
+.playwright-mcp/
